@@ -106,10 +106,44 @@ class Acquisizione(unittest.TestCase):
 
 
 class File(unittest.TestCase):
+    def test_precedenza_cartelle(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp}):
+            root = Path(tmp).resolve()
+            self.assertEqual(s.destinazione(), Path("/tmp"))
+            vecchia = root / "scandoc" / "cartella"
+            vecchia.parent.mkdir()
+            vecchia.write_text(str(root / "vecchia") + "\n", encoding="utf-8")
+            self.assertEqual(s.destinazione(), root / "vecchia")
+            s.imposta(str(root / "nuova"))
+            self.assertEqual(s.destinazione(str(root / "singola")), root / "singola")
+            self.assertEqual(s.destinazione(), root / "nuova")
+
+    def test_diagnosi_senza_usb(self):
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp}):
+            with patch.object(sys, "argv", ["nyxcrop", "--diagnosi"]), \
+                 patch.object(s, "dispositivi", side_effect=s.Errore("Scollegato")), \
+                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(s.main(), 1)
+            self.assertIn(s.VERSIONE, out.getvalue())
+            self.assertIn("Destinazione: " + str(Path("/tmp")), out.getvalue())
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Destinazione Linux")
+    def test_salvataggio_in_tmp(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp}):
+            foto = Path(tmp) / "prova.png"
+            self.assertTrue(cv2.imwrite(str(foto), frame()))
+            with patch.object(sys, "argv", ["nyxcrop", "--da-file", str(foto)]):
+                file = s.esegui(s.argomenti())
+            self.addCleanup(file.unlink)
+            self.assertEqual(file.parent, Path("/tmp"))
+            self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+            self.assertIsNotNone(cv2.imread(str(file)))
+
     def test_configurazione(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp}):
             out = Path(tmp, "destinazione con spazi")
-            self.assertEqual(s.destinazione(), Path("/home/reception/Scaricanti"))
+            self.assertEqual(s.destinazione(), Path("/tmp"))
             s.imposta(str(out))
             self.assertEqual(s.destinazione(), out.resolve())
             self.assertTrue(out.is_dir())

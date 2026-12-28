@@ -18,8 +18,9 @@ except ImportError as exc:
     sys.exit(f"{exc}\nInstalla i pacchetti con sudo apt install python3-opencv python3-numpy v4l-utils")
 
 
+VERSIONE = "NyxCrop 1.0.1"
 USB = ("07b3", "1a05")
-PREDEFINITA = Path("/home/reception/Scaricanti")
+PREDEFINITA = Path("/tmp")
 FORMATO = ("MJPG", "JPEG", "YUYV", "UYVY", "BGR3", "RGB3", "NV12",
            "YU12", "BA81", "RGGB", "GBRG", "GRBG", "GREY", "Y16 ")
 
@@ -357,13 +358,13 @@ def salva(foto, cartella, formato):
 
 def argomenti():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--version", action="version", version="NyxCrop 1.0.0")
+    p.add_argument("--version", action="version", version=VERSIONE)
     gruppo = p.add_mutually_exclusive_group()
     gruppo.add_argument("--diagnosi", action="store_true", help="elenca formati e controlli senza acquisire")
     gruppo.add_argument("--imposta-cartella", metavar="DIR", help="memorizza la destinazione per questo utente")
     gruppo.add_argument("--scegli-cartella", action="store_true", help="scegli la destinazione con una finestra")
     gruppo.add_argument("--da-file", metavar="FOTO", help="ritaglia una foto locale senza usare lo scanner")
-    p.add_argument("-o", "--cartella", metavar="DIR", help="destinazione solo per questa scansione")
+    p.add_argument("-o", "--cartella", metavar="DIR", help=f"destinazione solo per questa scansione (predefinita {PREDEFINITA})")
     p.add_argument("--formato", choices=["png", "jpg"], default="png", help="formato di uscita (predefinito png)")
     p.add_argument("--ruota", type=int, choices=[0, 90, 180, 270], default=0, help="rotazione oraria in gradi")
     p.add_argument("--specchio", action="store_true", help="correggi un'immagine speculare in orizzontale")
@@ -398,8 +399,9 @@ def main():
     dialogo = ["zenity", "--title=NyxCrop"]
     try:
         if args.diagnosi:
+            print(f"{VERSIONE} · Python {sys.version.split()[0]} · OpenCV {cv2.__version__}")
+            print(f"Destinazione: {destinazione(args.cartella)}", flush=True)
             diagnosi(dispositivi())
-            print(f"\nDestinazione: {destinazione(args.cartella)}")
             return 0
         if args.imposta_cartella is not None:
             imposta(args.imposta_cartella)

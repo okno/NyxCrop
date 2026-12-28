@@ -16,12 +16,12 @@ i fotogrammi intermedi in memoria.
 
 ### Pacchetto pronto
 
-Scarica [nyxcrop_1.0.0_all.deb](https://github.com/okno/NyxCrop/releases/download/v1.0.0/nyxcrop_1.0.0_all.deb)
+Scarica [nyxcrop_1.0.1_all.deb](https://github.com/okno/NyxCrop/releases/download/v1.0.1/nyxcrop_1.0.1_all.deb)
 e aprilo con il gestore pacchetti. In alternativa, apri un terminale nella
 cartella del file ed esegui
 
 ```bash
-sudo apt install ./nyxcrop_1.0.0_all.deb
+sudo apt install ./nyxcrop_1.0.1_all.deb
 ```
 
 APT scarica le dipendenze dai repository della distribuzione. Il pacchetto
@@ -34,10 +34,10 @@ Per costruire la stessa versione dai sorgenti, esegui questi comandi una sola vo
 ```bash
 sudo apt update
 sudo apt install git python3 dpkg
-git clone --branch v1.0.0 --depth 1 https://github.com/okno/NyxCrop.git
+git clone --branch v1.0.1 --depth 1 https://github.com/okno/NyxCrop.git
 cd NyxCrop
 sh build-deb.sh
-sudo apt install ./dist/nyxcrop_1.0.0_all.deb
+sudo apt install ./dist/nyxcrop_1.0.1_all.deb
 ```
 
 ## Prima scansione
@@ -46,10 +46,13 @@ sudo apt install ./dist/nyxcrop_1.0.0_all.deb
 2. Apri **NyxCrop** dal menu o esegui `nyxcrop` senza sudo.
 3. Controlla l'immagine salvata, in particolare luce, orientamento e bordi. Per il retro, gira la tessera e avvia di nuovo il programma.
 
-La destinazione predefinita è **`/home/reception/Scaricanti`**. Se usi
-un altro account, scegli una cartella scrivibile prima della scansione.
-Il programma crea la cartella se necessario. I nuovi file hanno permessi
-`0600` sui file system che supportano i permessi Unix.
+La destinazione predefinita è **`/tmp`**. I nuovi file hanno nomi come
+`/tmp/Scansione_2026-12-28_14-30-00_123456.png` e permessi `0600`
+sui file system che supportano i permessi Unix.
+
+**La cartella `/tmp` è temporanea.** Il sistema può svuotarla al riavvio
+o durante la pulizia periodica. Sposta le scansioni da conservare in una
+cartella permanente.
 
 ## Scegliere dove salvare
 
@@ -63,6 +66,8 @@ nyxcrop --imposta-cartella "$HOME/Documenti/Scansioni"
 La preferenza vale anche per gli avvii dal menu. Viene salvata in
 `~/.config/nyxcrop/cartella` o in `$XDG_CONFIG_HOME/nyxcrop/cartella`.
 Se manca, NyxCrop cerca la precedente impostazione di ScanDoc.
+L'aggiornamento mantiene le preferenze esistenti. Se avevi scelto una
+cartella e vuoi passare a `/tmp`, esegui `nyxcrop --imposta-cartella /tmp`.
 
 ## Opzioni per una singola scansione
 
@@ -85,7 +90,22 @@ contrasto ridotto possono rendere il ritaglio impreciso.
 nyxcrop --diagnosi
 ```
 
-Il comando elenca formati e controlli V4L2 senza acquisire immagini.
+Il comando mostra le versioni di NyxCrop, Python e OpenCV e la destinazione
+effettiva anche se lo scanner è scollegato. Se il Plustek è collegato, elenca
+anche i formati e i controlli V4L2. La diagnosi non acquisisce immagini.
+
+Per registrare la diagnosi e una scansione di prova, appoggia una tessera
+senza dati personali e incolla questi comandi nel terminale.
+
+```bash
+log=$(mktemp /tmp/nyxcrop-XXXXXX.log) && {
+    { nyxcrop --diagnosi -o /tmp; nyxcrop -o /tmp; } 2>&1 | tee "$log"
+    echo "Log salvato in $log"
+}
+```
+
+Il file `.log` contiene l'output testuale e gli eventuali errori. Se la
+scansione riesce, il PNG viene salvato separatamente in `/tmp`.
 
 - **Scanner assente.** Ricollega il cavo. Se Linux vede il dispositivo USB ma manca il nodo video, verifica che sia disponibile il modulo `uvcvideo`.
 - **Accesso negato.** Controlla i permessi dell'utente sul nodo `/dev/videoN` indicato nel messaggio e sulla cartella di destinazione.
