@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=NyxCrop
+GenericName=Scansione documento
+Comment=Acquisisci e ritaglia un documento con il Plustek SecureScan
+Exec=/usr/bin/nyxcrop --gui
+TryExec=/usr/bin/nyxcrop
+Icon=scanner
+Terminal=false
+Categories=Graphics;Scanning;
+Keywords=Plustek;Scanner;Documenti;SecureScan;
+Actions=Cartella;
+
+[Desktop Action Cartella]
+Name=Scegli cartella di scansione
+Exec=/usr/bin/nyxcrop --scegli-cartella
+Icon=folder

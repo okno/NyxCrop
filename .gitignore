@@ -1,0 +1,14 @@
+/dist/
+__pycache__/
+*.py[cod]
+*.deb
+.venv/
+.env
+*.jpg
+*.jpeg
+*.png
+*.pdf
+*.tif
+*.tiff
+*.webp
+*.raw
