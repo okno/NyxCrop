@@ -18,9 +18,10 @@ except ImportError as exc:
     sys.exit(f"{exc}\nInstalla i pacchetti con sudo apt install python3-opencv python3-numpy v4l-utils")
 
 
-VERSIONE = "NyxCrop 1.0.1"
+VERSIONE = "NyxCrop 1.1.0"
 USB = ("07b3", "1a05")
 PREDEFINITA = Path("/tmp")
+RICHIESTA = "https://plustek.com/ita/solutions/sdk.php"
 FORMATO = ("MJPG", "JPEG", "YUYV", "UYVY", "BGR3", "RGB3", "NV12",
            "YU12", "BA81", "RGGB", "GBRG", "GRBG", "GREY", "Y16 ")
 
@@ -35,6 +36,165 @@ def identita(percorso):
                      for k in ("idVendor", "idProduct"))
     except OSError:
         return None
+
+
+def indirizzi_usb():
+    """Associa i nomi libusb al dispositivo fisico, senza leggerne il seriale."""
+    trovati = set()
+    for voce in Path("/sys/bus/usb/devices").glob("*"):
+        if identita(voce) == USB:
+            try:
+                bus = int((voce / "busnum").read_text())
+                porta = int((voce / "devnum").read_text())
+                trovati.add((bus, porta))
+            except (OSError, ValueError):
+                continue
+    return trovati
+
+
+def elenca_sane():
+    """Seleziona solo lo scanner richiesto, senza usare il primo dispositivo di sistema."""
+    try:
+        p = subprocess.run(["scanimage", "-f", "%d\t%v\t%m%n"], capture_output=True,
+                           timeout=12, env=dict(os.environ, LC_ALL="C"))
+    except FileNotFoundError:
+        raise Errore("Manca scanimage. Installa sane-utils tramite APT.") from None
+    except subprocess.TimeoutExpired:
+        raise Errore("Ricerca SANE scaduta dopo 12 secondi.") from None
+    if p.returncode:
+        raise Errore(f"Ricerca SANE fallita (scanimage, codice {p.returncode}).")
+    trovati = []
+    usb = indirizzi_usb()
+    for riga in p.stdout.decode("utf-8", "replace").splitlines():
+        campi = riga.split("\t")
+        if len(campi) != 3:
+            continue
+        nome, produttore, modello = (v.strip() for v in campi)
+        backend = nome.split(":", 1)[0].lower()
+        if not nome or backend in ("net", "airscan", "escl", "test", "v4l", "v4l2", "dll"):
+            continue
+        unita = re.search(r":libusb:(\d+):(\d+)$", nome)
+        if unita and usb:
+            compatibile = tuple(map(int, unita.groups())) in usb
+        else:
+            marca = "plustek" in (produttore + " " + modello + " " + backend).lower()
+            modello = re.sub(r"[^a-z0-9]", "", modello.lower())
+            compatibile = marca and re.search(r"(?:xmini2000|j1204)(?!\d)", modello)
+        if compatibile and nome not in trovati:
+            trovati.append(nome)
+    return trovati
+
+
+def acquisisci_sane(nome):
+    """Delega l'acquisizione e l'eventuale gestione dei LED al backend del produttore."""
+    try:
+        p = subprocess.run(["scanimage", "-d", nome, "--format=png"],
+                           capture_output=True, timeout=30, env=dict(os.environ, LC_ALL="C"))
+    except FileNotFoundError:
+        raise Errore("Manca scanimage. Installa sane-utils tramite APT.") from None
+    except subprocess.TimeoutExpired:
+        raise Errore("Il driver SANE non ha terminato la scansione entro 30 secondi.") from None
+    if p.returncode:
+        raise Errore(f"Acquisizione SANE fallita (scanimage, codice {p.returncode}). "
+                     "Controlla i permessi USB e le istruzioni del driver Plustek.")
+    if not p.stdout.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise Errore("Il driver SANE non ha restituito un PNG valido.")
+    foto = cv2.imdecode(np.frombuffer(p.stdout, np.uint8), cv2.IMREAD_COLOR)
+    if foto is None:
+        raise Errore("Immagine SANE illeggibile.")
+    verifica(cv2.cvtColor(foto, cv2.COLOR_BGR2GRAY))
+    return foto
+
+
+def pacchetti_plustek():
+    # Un nome di pacchetto è un indizio. La compatibilità si controlla con SANE.
+    formato = r"--showformat=${db:Status-Status}\t${Package}\t${Version}\t${Maintainer}\n"
+    try:
+        p = subprocess.run(["/usr/bin/dpkg-query", "-W", formato],
+                           capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if p.returncode:
+        return None
+    pacchetti = []
+    for riga in p.stdout.decode("utf-8", "replace").splitlines():
+        valori = riga.split("\t")
+        if len(valori) != 4 or valori[0] != "installed":
+            continue
+        _, nome, versione, fornitore = valori
+        if re.search(r"plustek|securescan|fxscan", nome + " " + fornitore, re.I):
+            pacchetti.append(f"{nome} {versione}")
+    return pacchetti
+
+
+def verifica_sdk():
+    pacchetti = pacchetti_plustek()
+    print("Pacchetti Plustek (indizi):", "verifica non disponibile" if pacchetti is None
+          else ", ".join(pacchetti) or "nessuno identificato")
+    try:
+        nomi = elenca_sane()
+    except Errore as e:
+        print(e)
+        nomi = []
+    if nomi:
+        print(f"SANE riconosce {len(nomi)} dispositivo/i compatibile/i con il Plustek J1204.")
+        if len(nomi) > 1:
+            print("Lascia collegato un solo scanner di questo modello.")
+        return len(nomi) == 1
+    print("Nessun X-Mini 2000 rilevato da SANE. Collega lo scanner e verifica i permessi USB.")
+    print("Se manca il driver, richiedi a Plustek il backend SANE Linux per 07b3:1a05.")
+    print(RICHIESTA)
+    print("Per installare i file ufficiali usa nyxcrop --installa-sdk FILE.deb")
+    return False
+
+
+def leggi_pacchetto(file, arch):
+    """Controlli di formato e pertinenza. I metadati non attestano la provenienza."""
+    if file.suffix.lower() != ".deb" or not file.is_file():
+        raise Errore("Seleziona un file .deb locale fornito da Plustek per Linux.")
+    campi = ["Package", "Architecture", "Version", "Maintainer", "Description"]
+    p = subprocess.run(["/usr/bin/dpkg-deb", "--field", str(file), *campi],
+                       capture_output=True, timeout=20)
+    if p.returncode:
+        raise Errore(f"Archivio Debian non valido: {file.name}")
+    info = dict(re.findall(r"^([A-Za-z]+): (.*)$", p.stdout.decode("utf-8", "replace"), re.M))
+    nome = info.get("Package", "")
+    versione = info.get("Version", "")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9+.-]+", nome) or not versione or nome == "nyxcrop":
+        raise Errore(f"Pacchetto SDK non valido: {file.name}")
+    if not re.search(r"plustek|securescan|fxscan", " ".join(info.values()), re.I):
+        raise Errore(f"{nome} non contiene riferimenti a Plustek nei metadati.")
+    if info.get("Architecture") not in (arch, "all"):
+        raise Errore(f"Architettura di {nome} incompatibile con {arch}.")
+    return nome, versione
+
+
+def installa_sdk(file_deb, simula=False):
+    """Installa solo i file indicati. APT risolve le dipendenze dichiarate."""
+    arch = subprocess.check_output(["/usr/bin/dpkg", "--print-architecture"],
+                                   text=True, timeout=10).strip()
+    pacchetti = {}
+    for percorso in file_deb:
+        file = Path(percorso).expanduser().resolve(strict=True)
+        nome, versione = leggi_pacchetto(file, arch)
+        if nome in pacchetti:
+            raise Errore(f"Specifica una sola versione del pacchetto {nome}.")
+        pacchetti[nome] = str(file)
+        print(f"Pacchetto selezionato: {nome} {versione}", flush=True)
+    apt = ["/usr/bin/apt-get", "--no-remove", "install", *pacchetti.values()]
+    if subprocess.run([apt[0], "--simulate", *apt[1:]]).returncode:
+        raise Errore("APT non ha risolto le dipendenze. Installazione annullata.")
+    if simula:
+        print("Simulazione completata. Nessun pacchetto installato.")
+        return
+    print("I metadati non provano l'autenticità del pacchetto. Usa solo file ufficiali Plustek.")
+    if input("Installare i pacchetti indicati? [s/N] ").strip().lower() not in ("s", "si", "sì"):
+        raise Errore("Installazione annullata.")
+    prefisso = [] if os.geteuid() == 0 else ["/usr/bin/sudo", "--"]
+    if subprocess.run(prefisso + apt).returncode:
+        raise Errore("Installazione SDK fallita. Controlla i messaggi di APT.")
+    print("APT ha completato l'operazione. Verifica del driver con lo scanner collegato…")
+    verifica_sdk()
 
 
 def dispositivi():
@@ -143,13 +303,13 @@ def decodifica(dati, fmt, w, h):
 def verifica(grigio):
     minimo, massimo = np.percentile(grigio, (0.1, 99.9))
     if massimo < 48:
-        raise Errore("Immagine troppo buia. Verifica la posizione del documento e i LED. "
-                     "Per accendere la luce potrebbe servire l'SDK Linux di Plustek.")
+        raise Errore("Immagine troppo buia. Controlla la posizione del documento e i LED. "
+                     "Esegui nyxcrop --verifica-sdk per controllare il driver Plustek.")
     if massimo - minimo < 22:
         raise Errore("Immagine uniforme o vuota. Posiziona il documento sul vetro e riprova.")
 
 
-def acquisisci(nodi):
+def acquisisci(nodi, prova=False):
     modi, errori = [], []
     for nodo in nodi:
         try:
@@ -176,9 +336,12 @@ def acquisisci(nodi):
                        tempo=10, passo=int(w * h * conversione(fmt)[0]))
             migliore, punteggio = None, -1
             problema = "Nessun fotogramma decodificabile."
+            livelli = []
             for frame in decodifica(dati, fmt, w, h):
                 mini = cv2.resize(frame, (512, 384), interpolation=cv2.INTER_AREA)
                 grigio = cv2.cvtColor(mini, cv2.COLOR_BGR2GRAY)
+                if prova:
+                    livelli.append(round(float(np.percentile(grigio, 99.9))))
                 try:
                     verifica(grigio)
                 except Errore as e:
@@ -189,6 +352,9 @@ def acquisisci(nodi):
                 voto = nitidezza**0.5 * min(luce / 180, 1)
                 if voto >= punteggio:
                     migliore, punteggio = frame, voto
+            if prova:
+                print(f"V4L2 {fmt} {w}×{h} · luminosità P99,9 per fotogramma (0–255): {livelli}",
+                      flush=True)
             if migliore is not None:
                 return migliore
             raise Errore(problema)
@@ -197,13 +363,57 @@ def acquisisci(nodi):
     raise Errore("\n".join(dict.fromkeys(errori)) + "\nEsegui nyxcrop --diagnosi per i dettagli.")
 
 
+def scansiona(backend="auto", prova=False):
+    if backend != "v4l2":
+        try:
+            nomi = elenca_sane()
+        except Errore as e:
+            if backend == "sane":
+                raise
+            print(e, file=sys.stderr)
+            nomi = []
+        if len(nomi) > 1:
+            raise Errore("SANE segnala più Plustek compatibili. Lascia collegato un solo X-Mini 2000.")
+        if nomi:
+            print("Acquisizione tramite il driver SANE del Plustek.", file=sys.stderr, flush=True)
+            # Evita una seconda acquisizione se il driver ha già attivato il dispositivo.
+            return acquisisci_sane(nomi[0])
+        if backend == "sane":
+            raise Errore("SANE non rileva il J1204. Esegui nyxcrop --verifica-sdk.")
+        print("Driver SANE per J1204 non rilevato. Provo V4L2.", file=sys.stderr)
+    return acquisisci(dispositivi(), prova=prova)
+
+
+def descrittori_usb():
+    """Mostra soltanto classi USB ed estensioni UVC, senza seriali o altri dispositivi."""
+    try:
+        p = subprocess.run(["lsusb", "-v", "-d", ":".join(USB)], capture_output=True,
+                           timeout=6, env=dict(os.environ, LC_ALL="C"))
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    testo = p.stdout.decode("utf-8", "replace")
+    classi = sorted(set(re.findall(r"^\s*bInterfaceClass\s+(\d+)", testo, re.M)))
+    if classi:
+        print("Classi interfacce USB:", ", ".join(classi))
+    for riga in testo.splitlines():
+        campo = re.match(r"\s*(bcdDevice|bUnitID|guidExtensionCode|bNumControls|bControlSize|"
+                         r"bmControls(?:\(\s*\d+\))?|baSourceID\(\s*\d+\))\s+([\da-fA-Fx.{}-]+)", riga)
+        if campo:
+            print("USB", campo[1], campo[2])
+
+
 def diagnosi(nodi):
     print("Plustek SecureScan X-Mini 2000 · USB 07b3:1a05")
     for nodo in nodi:
         print(f"\n{nodo}")
         for opzione in ("--list-formats-ext", "--list-ctrls-menus"):
             try:
-                print(v4l(nodo, opzione).decode("utf-8", "replace").strip())
+                testo = v4l(nodo, opzione).decode("utf-8", "replace").strip()
+                print(testo)
+                if opzione == "--list-ctrls-menus" and testo:
+                    luce = re.findall(r"^\s*(\w*(?:flash|torch|led_mode|illuminat|lamp)\w*)\s+0x",
+                                      testo, re.I | re.M)
+                    print("Controlli luce V4L2:", ", ".join(luce) or "nessuno identificato")
             except Errore as e:
                 print(e)
 
@@ -361,6 +571,11 @@ def argomenti():
     p.add_argument("--version", action="version", version=VERSIONE)
     gruppo = p.add_mutually_exclusive_group()
     gruppo.add_argument("--diagnosi", action="store_true", help="elenca formati e controlli senza acquisire")
+    gruppo.add_argument("--verifica-sdk", action="store_true", help="controlla pacchetti e driver SANE Plustek")
+    gruppo.add_argument("--installa-sdk", nargs="+", metavar="FILE.deb", help="installa i pacchetti Linux forniti da Plustek")
+    gruppo.add_argument("--prova-luce", action="store_true", help="prova lo scanner senza salvare immagini")
+    p.add_argument("--simula", action="store_true", help="verifica l'installazione SDK senza modificare il sistema")
+    p.add_argument("--backend", choices=["auto", "sane", "v4l2"], default="auto", help="interfaccia di acquisizione")
     gruppo.add_argument("--imposta-cartella", metavar="DIR", help="memorizza la destinazione per questo utente")
     gruppo.add_argument("--scegli-cartella", action="store_true", help="scegli la destinazione con una finestra")
     gruppo.add_argument("--da-file", metavar="FOTO", help="ritaglia una foto locale senza usare lo scanner")
@@ -370,7 +585,12 @@ def argomenti():
     p.add_argument("--specchio", action="store_true", help="correggi un'immagine speculare in orizzontale")
     p.add_argument("--intero", action="store_true", help="salva tutto il piano senza ritagliare")
     p.add_argument("--gui", action="store_true", help="mostra avanzamento ed esito tramite Zenity")
-    return p.parse_args()
+    args = p.parse_args()
+    if args.simula and not args.installa_sdk:
+        p.error("--simula richiede --installa-sdk FILE.deb")
+    if args.installa_sdk and args.gui:
+        p.error("Per installare il driver usa il terminale senza --gui.")
+    return args
 
 
 def esegui(args):
@@ -381,7 +601,7 @@ def esegui(args):
         if foto is None:
             raise Errore(f"Impossibile leggere {args.da_file}")
     else:
-        foto = acquisisci(dispositivi())
+        foto = scansiona(args.backend)
     if not args.intero:
         foto = ritaglia(foto)
     if args.specchio:
@@ -398,10 +618,29 @@ def main():
         sys.exit("Per la finestra grafica esegui sudo apt install zenity")
     dialogo = ["zenity", "--title=NyxCrop"]
     try:
-        if args.diagnosi:
+        if args.installa_sdk:
+            installa_sdk(args.installa_sdk, args.simula)
+            return 0
+        if args.diagnosi or args.verifica_sdk or args.prova_luce:
             print(f"{VERSIONE} · Python {sys.version.split()[0]} · OpenCV {cv2.__version__}")
+        if args.verifica_sdk:
+            return 0 if verifica_sdk() else 1
+        if args.prova_luce:
+            foto = scansiona(args.backend, prova=True)
+            grigio = cv2.cvtColor(foto, cv2.COLOR_BGR2GRAY)
+            print(f"Immagine utilizzabile {foto.shape[1]}×{foto.shape[0]} · "
+                  f"P99,9 {np.percentile(grigio, 99.9):.0f}/255. Nessun file immagine salvato.")
+            return 0
+        if args.diagnosi:
             print(f"Destinazione: {destinazione(args.cartella)}", flush=True)
-            diagnosi(dispositivi())
+            sano = verifica_sdk()
+            descrittori_usb()
+            try:
+                diagnosi(dispositivi())
+            except Errore as e:
+                if not sano:
+                    raise
+                print(f"V4L2 non disponibile: {e}")
             return 0
         if args.imposta_cartella is not None:
             imposta(args.imposta_cartella)
@@ -427,7 +666,7 @@ def main():
             subprocess.run(dialogo + ["--info", "--no-markup", "--width=420",
                                       f"--text=Scansione salvata in\n{file}"])
         return 0
-    except (Errore, OSError, cv2.error, ValueError) as e:
+    except (Errore, OSError, cv2.error, ValueError, EOFError, subprocess.SubprocessError) as e:
         print(f"NyxCrop — {e}", file=sys.stderr)
         if grafica:
             subprocess.run(dialogo + ["--error", "--no-markup", "--width=440", f"--text={e}"])

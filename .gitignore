@@ -12,3 +12,10 @@ __pycache__/
 *.tiff
 *.webp
 *.raw
+*.jfif
+*.log
+*.zip
+*.tar.gz
+*.so
+*.so.*
+/sdk/

@@ -2,26 +2,26 @@
 
 **Un clic per acquisire, raddrizzare e salvare un documento su Linux.**
 
-NyxCrop usa il Plustek SecureScan X-Mini 2000 tramite Video4Linux2.
-Cerca il dispositivo USB `07b3:1a05` (J1204), sceglie un fotogramma nitido
-e salva un PNG con data e ora. Elabora le immagini sul computer e tiene
-i fotogrammi intermedi in memoria.
+NyxCrop cerca il Plustek SecureScan X-Mini 2000 (J1204, USB `07b3:1a05`)
+tramite SANE e, se il modello non è disponibile, prova Video4Linux2.
+Elabora le immagini sul computer e salva un PNG ritagliato con data e ora.
 
-> **Compatibilità hardware da verificare.** Il driver Linux `uvcvideo`
-> riconosce il dispositivo. L'acquisizione di immagini illuminate senza
-> l'SDK del produttore dipende dal firmware. I test su Debian 13 coprono
-> il ritaglio e i flussi simulati. Manca la prova con lo scanner fisico.
+> **Stato dei LED nella versione 1.1.0.** Sul J1204 provato, V4L2 ha
+> restituito immagini nere in MJPG e YUYV e non espone un interruttore
+> della luce. NyxCrop può usare un driver SANE compatibile per delegargli
+> acquisizione e illuminazione. Il driver proprietario richiede l'accesso
+> di Plustek. La verifica della luce su hardware resta aperta.
 
 ## Installazione su Linux Mint e Debian
 
 ### Pacchetto pronto
 
-Scarica [nyxcrop_1.0.1_all.deb](https://github.com/okno/NyxCrop/releases/download/v1.0.1/nyxcrop_1.0.1_all.deb)
+Scarica [nyxcrop_1.1.0_all.deb](https://github.com/okno/NyxCrop/releases/download/v1.1.0/nyxcrop_1.1.0_all.deb)
 e aprilo con il gestore pacchetti. In alternativa, apri un terminale nella
 cartella del file ed esegui
 
 ```bash
-sudo apt install ./nyxcrop_1.0.1_all.deb
+sudo apt install ./nyxcrop_1.1.0_all.deb
 ```
 
 APT scarica le dipendenze dai repository della distribuzione. Il pacchetto
@@ -34,11 +34,43 @@ Per costruire la stessa versione dai sorgenti, esegui questi comandi una sola vo
 ```bash
 sudo apt update
 sudo apt install git python3 dpkg
-git clone --branch v1.0.1 --depth 1 https://github.com/okno/NyxCrop.git
+git clone --branch v1.1.0 --depth 1 https://github.com/okno/NyxCrop.git
 cd NyxCrop
 sh build-deb.sh
-sudo apt install ./dist/nyxcrop_1.0.1_all.deb
+sudo apt install ./dist/nyxcrop_1.1.0_all.deb
 ```
+
+## Controllo e installazione del driver Plustek
+
+Collega lo scanner e avvia `nyxcrop --verifica-sdk` come utente normale.
+Il comando verifica i nomi dei pacchetti installati e chiede a SANE se
+riconosce lo scanner. Il codice di uscita è 0 se SANE trova un solo modello
+compatibile, 1 altrimenti. La presenza di un pacchetto da sola non prova
+che il driver funzioni. `sane-utils` installa lo strumento `scanimage`.
+
+[Plustek Italia](https://plustek.com/ita/support/os-compatibility/) indica
+il supporto SANE per gli integratori. Se ti manca il componente, usa il
+[modulo ufficiale](https://plustek.com/ita/solutions/sdk.php) per chiedere il
+backend SANE e l'SDK Linux per SecureScan X-Mini 2000 J1204, USB `07b3:1a05`.
+Specifica la tua distribuzione, l'architettura da `dpkg --print-architecture`
+e chiedi le istruzioni per la calibrazione e la scansione a luce bianca.
+
+Se ricevi uno o più `.deb` ufficiali, sostituisci il percorso di esempio
+con quello del file ricevuto. Puoi indicare più percorsi separati da spazi.
+
+```bash
+nyxcrop --installa-sdk ./driver-plustek.deb --simula
+nyxcrop --installa-sdk ./driver-plustek.deb
+nyxcrop --verifica-sdk
+nyxcrop --prova-luce --backend sane
+```
+
+NyxCrop controlla formato, architettura e riferimenti a Plustek nei metadati.
+Simula l'operazione con APT, chiede conferma per installare i file e le
+dipendenze dichiarate, poi ricontrolla SANE. Questi controlli non certificano
+la provenienza. Usa esclusivamente i file ricevuti dal produttore. Se ricevi
+un archivio o un SDK con API proprietarie senza SANE, occorre integrare
+quella specifica interfaccia. Il programma non esegue installer Windows.
 
 ## Prima scansione
 
@@ -76,6 +108,9 @@ cartella e vuoi passare a `/tmp`, esegui `nyxcrop --imposta-cartella /tmp`.
 | `nyxcrop -o "$HOME/Documenti"` | Cambia cartella per una sola scansione |
 | `nyxcrop --formato jpg` | Salva un JPEG di qualità 96 |
 | `nyxcrop --intero` | Mantiene il piano completo, utile per controllare i margini |
+| `nyxcrop --backend sane` | Usa solo il driver SANE per il Plustek |
+| `nyxcrop --backend v4l2` | Usa solo il flusso video UVC |
+| `nyxcrop --prova-luce` | Acquisisce in memoria e misura la luminosità senza salvare il documento |
 | `nyxcrop --ruota 180` | Raddrizza un documento capovolto |
 | `nyxcrop --specchio` | Corregge il testo speculare |
 | `nyxcrop --da-file prova.jpg -o ./prove` | Ritaglia una foto locale senza usare lo scanner |
@@ -94,18 +129,19 @@ Il comando mostra le versioni di NyxCrop, Python e OpenCV e la destinazione
 effettiva anche se lo scanner è scollegato. Se il Plustek è collegato, elenca
 anche i formati e i controlli V4L2. La diagnosi non acquisisce immagini.
 
-Per registrare la diagnosi e una scansione di prova, appoggia una tessera
-senza dati personali e incolla questi comandi nel terminale.
+Per registrare la diagnosi e una prova di luminosità, appoggia una tessera
+senza dati personali alla barra di allineamento e usa il terminale senza sudo.
 
 ```bash
 log=$(mktemp /tmp/nyxcrop-XXXXXX.log) && {
-    { nyxcrop --diagnosi -o /tmp; nyxcrop -o /tmp; } 2>&1 | tee "$log"
+    { nyxcrop --diagnosi -o /tmp; nyxcrop --prova-luce; } 2>&1 | tee "$log"
     echo "Log salvato in $log"
 }
 ```
 
-Il file `.log` contiene l'output testuale e gli eventuali errori. Se la
-scansione riesce, il PNG viene salvato separatamente in `/tmp`.
+Il file `.log` contiene l'output testuale e gli eventuali errori.
+La prova non scrive immagini. Per V4L2 riporta il livello di luminosità
+del percentile 99,9 di ciascun fotogramma su scala 0–255.
 
 - **Scanner assente.** Ricollega il cavo. Se Linux vede il dispositivo USB ma manca il nodo video, verifica che sia disponibile il modulo `uvcvideo`.
 - **Accesso negato.** Controlla i permessi dell'utente sul nodo `/dev/videoN` indicato nel messaggio e sulla cartella di destinazione.
@@ -132,3 +168,4 @@ salvati restano nella cartella scelta.
 - [Specifiche Plustek e supporto Linux](https://plustek.com/esd/products/customized-scan-modules/securescan-x-mini2000/spec.php)
 - [Dispositivi video e metadati in Linux](https://docs.kernel.org/userspace-api/media/v4l/open.html)
 - [Manuale Debian di v4l2-ctl](https://manpages.debian.org/bookworm/v4l-utils/v4l2-ctl.1.en.html)
+- [Manuale Debian di scanimage](https://manpages.debian.org/trixie/sane-utils/scanimage.1.en.html)

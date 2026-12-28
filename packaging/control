@@ -1,11 +1,11 @@
 Package: nyxcrop
-Version: 1.0.1
+Version: 1.1.0
 Section: graphics
 Priority: optional
 Architecture: all
 Maintainer: okno <2821829+okno@users.noreply.github.com>
-Depends: python3 (>= 3.7), python3-numpy, python3-opencv (>= 3.2), v4l-utils, zenity
+Depends: python3 (>= 3.7), python3-numpy, python3-opencv (>= 3.2), v4l-utils, sane-utils, usbutils, apt, zenity
 Homepage: https://github.com/okno/NyxCrop
 Description: Scansione di documenti con Plustek SecureScan X-Mini 2000
- Acquisisce il documento tramite V4L2, rimuove il fondo e salva
- una scansione locale in una directory configurabile.
+ Acquisisce tramite SANE o V4L2, ritaglia e salva il documento.
+ Verifica il driver e installa i pacchetti .deb forniti da Plustek.

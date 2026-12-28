@@ -118,7 +118,9 @@ class File(unittest.TestCase):
             self.assertEqual(s.destinazione(str(root / "singola")), root / "singola")
             self.assertEqual(s.destinazione(), root / "nuova")
 
-    def test_diagnosi_senza_usb(self):
+    @patch.object(s, "descrittori_usb", return_value=None)
+    @patch.object(s, "verifica_sdk", return_value=False)
+    def test_diagnosi_senza_usb(self, sdk, usb):
         out = io.StringIO()
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp}):
             with patch.object(sys, "argv", ["nyxcrop", "--diagnosi"]), \
