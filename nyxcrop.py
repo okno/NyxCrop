@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 from datetime import datetime
+from html import escape
 from pathlib import Path
 
 try:
@@ -22,7 +23,9 @@ except ImportError as exc:
     sys.exit(f"{exc}\nInstalla i pacchetti con sudo apt install python3-opencv python3-numpy v4l-utils")
 
 
-VERSIONE = "NyxCrop 1.2.1"
+VERSIONE = "NyxCrop 1.2.2"
+SALVATO = "Documento Salvato"
+FIRMA = "Sviluppato da Pawel Zorzan Urban 'okno' #happyhacking"
 USB = ("07b3", "1a05")
 PREDEFINITA = Path("/tmp")
 RICHIESTA = "https://plustek.com/ita/solutions/sdk.php"
@@ -830,7 +833,25 @@ def esegui(args):
     return salva(foto, cartella, args.formato)
 
 
+def testo_finestra(messaggio, titolo=None):
+    """Zenity interpreta prima gli escape con backslash, poi il markup Pango."""
+    testo = escape(str(messaggio), quote=False).replace("\\", "&#92;")
+    if titolo:
+        testo = f"<b>{escape(titolo, quote=False)}</b>\n{testo}"
+    return f"--text={testo}\n\n<small>{FIRMA}</small>"
+
+
 def main():
+    try:
+        return avvia()
+    finally:
+        # Anche in un log combinato la firma segue l'ultima riga di output.
+        # stdout resta utilizzabile per leggere il percorso o la versione.
+        sys.stdout.flush()
+        print(FIRMA, file=sys.stderr)
+
+
+def avvia():
     args = argomenti()
     grafica = args.gui or args.scegli_cartella
     if grafica and not shutil.which("zenity"):
@@ -879,22 +900,23 @@ def main():
         attesa = None
         if grafica:
             attesa = subprocess.Popen(dialogo + ["--progress", "--pulsate", "--auto-close",
-                                      "--no-cancel", "--text=Acquisizione del documento in corso…"],
+                                      "--no-cancel", testo_finestra("Acquisizione del documento in corso…")],
                                       stdin=subprocess.PIPE)
         try:
             file = esegui(args)
         finally:
             if attesa is not None:
                 attesa.communicate(b"100\n")
-        print(file)
+        print(SALVATO, file=sys.stderr)
+        print(file, flush=True)
         if grafica:
-            subprocess.run(dialogo + ["--info", "--no-markup", "--width=420",
-                                      f"--text=Scansione salvata in\n{file}"])
+            subprocess.run(dialogo + ["--info", "--width=480",
+                                      testo_finestra(file, SALVATO)])
         return 0
     except (Errore, OSError, cv2.error, ValueError, EOFError, subprocess.SubprocessError) as e:
         print(f"NyxCrop — {e}", file=sys.stderr)
         if grafica:
-            subprocess.run(dialogo + ["--error", "--no-markup", "--width=440", f"--text={e}"])
+            subprocess.run(dialogo + ["--error", "--width=480", testo_finestra(e)])
         return 1
 
 

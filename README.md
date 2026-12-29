@@ -2,7 +2,7 @@
 
 ## Aggiorna NyxCrop
 
-**Versione attesa dopo l'aggiornamento: 1.2.1** · [Ultima release](https://github.com/okno/NyxCrop/releases/latest)
+**Versione attesa dopo l'aggiornamento: 1.2.2** · [Ultima release](https://github.com/okno/NyxCrop/releases/latest)
 
 Su Linux Mint o Debian, apri il terminale come utente normale in una cartella
 scrivibile. Copia e incolla l'intero blocco. Funziona anche per la prima
@@ -16,6 +16,20 @@ nyxcrop --version
 
 Il link resta lo stesso. Se manca `wget`, esegui `sudo apt install wget`.
 Il programma conserva la cartella già configurata e usa `/tmp` per impostazione predefinita.
+
+### Salvataggio
+
+Se hai già configurato lo scanner, dopo l'aggiornamento puoi avviare subito
+**NyxCrop** dal menu o usare `nyxcrop --gui`. La versione 1.2.2 mantiene le
+impostazioni della luce e della cartella.
+
+A salvataggio riuscito compare **Documento Salvato** con il percorso del file.
+La firma appare in piccolo sotto il testo delle finestre di avanzamento,
+conferma ed errore. L'immagine salvata resta priva di scritte aggiunte.
+
+Dal terminale la conferma e la firma sono inviate a `stderr`. L'uscita
+standard della scansione contiene il percorso del documento, come prima.
+Le prove senza salvataggio e gli errori non mostrano la conferma.
 
 ### Prova sullo scanner
 
@@ -91,8 +105,8 @@ NyxCrop cerca il Plustek SecureScan X-Mini 2000 (J1204, USB `07b3:1a05`)
 tramite SANE e, se il modello non è disponibile, prova Video4Linux2.
 Elabora le immagini sul computer e salva un PNG ritagliato con data e ora.
 
-> **Luce bianca sperimentale.** L'opzione `--luce` usa il controllo USB
-> del Plustek anche senza SDK. La verifica sullo scanner fisico è in corso.
+> **Luce bianca J1204.** L'opzione `--luce` usa il controllo USB
+> del Plustek anche senza SDK. Il funzionamento è stato confermato sullo scanner J1204 della postazione di prova.
 > Senza una preferenza salvata o l'opzione `--luce`, la modalità automatica
 > cerca SANE e poi prova V4L2 senza inviare comandi di illuminazione.
 
@@ -118,12 +132,12 @@ resta disponibile per la misura di confronto.
 
 ### Pacchetto pronto
 
-Scarica [nyxcrop_1.2.1_all.deb](https://github.com/okno/NyxCrop/releases/download/v1.2.1/nyxcrop_1.2.1_all.deb)
+Scarica [nyxcrop_1.2.2_all.deb](https://github.com/okno/NyxCrop/releases/download/v1.2.2/nyxcrop_1.2.2_all.deb)
 e aprilo con il gestore pacchetti. In alternativa, apri un terminale nella
 cartella del file ed esegui
 
 ```bash
-sudo apt install ./nyxcrop_1.2.1_all.deb
+sudo apt install ./nyxcrop_1.2.2_all.deb
 ```
 
 APT scarica le dipendenze dai repository della distribuzione. Il pacchetto
@@ -136,10 +150,10 @@ Per costruire la stessa versione dai sorgenti, esegui questi comandi una sola vo
 ```bash
 sudo apt update
 sudo apt install git python3 dpkg
-git clone --branch v1.2.1 --depth 1 https://github.com/okno/NyxCrop.git
+git clone --branch v1.2.2 --depth 1 https://github.com/okno/NyxCrop.git
 cd NyxCrop
 sh build-deb.sh
-sudo apt install ./dist/nyxcrop_1.2.1_all.deb
+sudo apt install ./dist/nyxcrop_1.2.2_all.deb
 ```
 
 ## Controllo e installazione del driver Plustek
@@ -210,7 +224,7 @@ cartella e vuoi passare a `/tmp`, esegui `nyxcrop --imposta-cartella /tmp`.
 | `nyxcrop -o "$HOME/Documenti"` | Cambia cartella per una sola scansione |
 | `nyxcrop --formato jpg` | Salva un JPEG di qualità 96 |
 | `nyxcrop --intero` | Mantiene il piano completo, utile per controllare i margini |
-| `nyxcrop --luce` | Usa il controllo sperimentale della luce bianca con V4L2 |
+| `nyxcrop --luce` | Usa il controllo della luce bianca con V4L2 |
 | `nyxcrop --backend sane` | Usa solo il driver SANE per il Plustek |
 | `nyxcrop --backend v4l2` | Usa solo il flusso video UVC |
 | `nyxcrop --prova-luce` | Acquisisce in memoria e misura la luminosità senza salvare il documento |
@@ -290,3 +304,7 @@ salvati restano nella cartella scelta.
 - [Dispositivi video e metadati in Linux](https://docs.kernel.org/userspace-api/media/v4l/open.html)
 - [Manuale Debian di v4l2-ctl](https://manpages.debian.org/bookworm/v4l-utils/v4l2-ctl.1.en.html)
 - [Manuale Debian di scanimage](https://manpages.debian.org/trixie/sane-utils/scanimage.1.en.html)
+
+---
+
+<small>Sviluppato da Pawel Zorzan Urban 'okno' #happyhacking</small>
