@@ -263,7 +263,8 @@ eventuali percorsi personali. Evita di allegare immagini di documenti.
 
 ## Test e rimozione
 
-La versione 1.2.1 ha superato 55 test su Debian 13 con OpenCV 4.10.
+La versione 1.2.2 ha superato 60 test su Debian 13 con OpenCV 4.10.
+Cinque test verificano i messaggi, la firma e la compatibilità con gli script.
 Le prove di integrazione usano un flusso video sintetico a 2592×1944.
 Verificano il ritaglio, lo spegnimento e il rifiuto delle immagini nere.
 La prova prolungata della 1.2.1, con un ciclo al minuto, ha completato
