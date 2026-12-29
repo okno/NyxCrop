@@ -42,6 +42,20 @@ automatico. Il comando stampa il percorso del PNG.
 nyxcrop --luce -o /tmp
 ```
 
+### Come leggere il log
+
+| Cosa compare nella prova con `--luce` | Significato |
+|---|---|
+| `Nessun X-Mini 2000 rilevato da SANE` durante la diagnosi | La prova UVC seguente funziona indipendentemente da SANE. Continua a leggere il log. |
+| `GET_LEN 35` seguito da `GET_INFO` | Linux ha trovato il controllo previsto. |
+| `richieste luce e spegnimento accettate dal driver` | La comunicazione USB è riuscita. Annota se il LED si è acceso e poi spento. |
+| `Immagine troppo buia` | I pixel sono sotto soglia. Confronta la prima misura P99,9 con quelle successive. |
+| `Immagine uniforme o vuota` | Usa una tessera con scritte o disegni di prova ben visibili, appoggiata sul vetro. |
+| `Immagine utilizzabile` | Prova `nyxcrop --luce -o /tmp` per salvare il risultato. |
+
+Per avviare la scansione con il messaggio grafico usa `nyxcrop --luce --gui`.
+Se la foto è capovolta, prova `nyxcrop --luce --ruota 180`.
+
 ## Come funziona
 
 **Un clic per acquisire, raddrizzare e salvare un documento su Linux.**
@@ -206,6 +220,11 @@ di Linux e i dati tecnici della diagnosi. Prima di pubblicarli rimuovi
 eventuali percorsi personali. Evita di allegare immagini di documenti.
 
 ## Test e rimozione
+
+La versione 1.2.0 ha superato 49 test su Debian 13 con OpenCV 4.10.
+Le prove di integrazione usano un flusso video sintetico a 2592×1944.
+Verificano il ritaglio, lo spegnimento e il rifiuto delle immagini nere.
+La verifica del LED fisico richiede lo scanner collegato.
 
 Per eseguire i test nella cartella del repository con le dipendenze installate
 
