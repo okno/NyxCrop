@@ -62,7 +62,9 @@ class IntegrazioneLinux(unittest.TestCase):
 
             def avvia(argv, **kwargs):
                 self.assertEqual(argv[:3], ["v4l2-ctl", "-d", str(nodo)])
-                return originale([sys.executable, str(figlio), *argv[1:]], **kwargs)
+                # Il simulatore usa solo la libreria standard. L'avvio isolato evita
+                # di importare pacchetti o di consultare mount lenti da PYTHONPATH.
+                return originale([sys.executable, "-I", "-S", str(figlio), *argv[1:]], **kwargs)
 
             def scrivi(fd, unita, codice, dati):
                 self.assertEqual((unita, codice), (7, 1))

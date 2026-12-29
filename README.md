@@ -2,7 +2,7 @@
 
 ## Aggiorna NyxCrop
 
-**Versione attesa dopo l'aggiornamento: 1.2.0** · [Ultima release](https://github.com/okno/NyxCrop/releases/latest)
+**Versione attesa dopo l'aggiornamento: 1.2.1** · [Ultima release](https://github.com/okno/NyxCrop/releases/latest)
 
 Su Linux Mint o Debian, apri il terminale come utente normale in una cartella
 scrivibile. Copia e incolla l'intero blocco. Funziona anche per la prima
@@ -42,6 +42,33 @@ automatico. Il comando stampa il percorso del PNG.
 nyxcrop --luce -o /tmp
 ```
 
+### Avvio dal menu con la luce bianca
+
+Se la prova ha prodotto un'immagine utilizzabile e hai visto il LED accendersi
+e spegnersi, puoi memorizzare la modalità per il tuo utente. Lascia la
+tessera sul vetro e incolla questo comando una volta.
+
+```bash
+nyxcrop --attiva-luce
+```
+
+Il programma ripete la prova senza salvare l'immagine. Memorizza la
+preferenza solo dopo un'acquisizione riuscita. Ogni avvio successivo dal
+menu **NyxCrop** o con `nyxcrop` controlla di nuovo il modello e i controlli
+USB e acquisisce una pagina a luce bianca. I controlli restano attivi anche
+se cambi porta USB. L'aggiornamento conserva questa preferenza e la cartella
+di destinazione.
+
+Per tornare alla selezione automatica SANE/V4L2 usa
+
+```bash
+nyxcrop --disattiva-luce
+```
+
+La preferenza è in `~/.config/nyxcrop/luce` oppure `$XDG_CONFIG_HOME/nyxcrop/luce`.
+Non contiene numeri di serie. Per una misura di confronto senza inviare
+comandi luce usa `nyxcrop --prova-luce --backend v4l2`.
+
 ### Come leggere il log
 
 | Cosa compare nella prova con `--luce` | Significato |
@@ -66,8 +93,8 @@ Elabora le immagini sul computer e salva un PNG ritagliato con data e ora.
 
 > **Luce bianca sperimentale.** L'opzione `--luce` usa il controllo USB
 > del Plustek anche senza SDK. La verifica sullo scanner fisico è in corso.
-> Senza l'opzione, la modalità automatica cerca SANE e poi prova V4L2
-> senza inviare comandi di illuminazione.
+> Senza una preferenza salvata o l'opzione `--luce`, la modalità automatica
+> cerca SANE e poi prova V4L2 senza inviare comandi di illuminazione.
 
 ### Come funziona la prova della luce
 
@@ -83,19 +110,20 @@ livelli di luminosità nel log.
 Il profilo deriva dall'analisi di interoperabilità del
 [driver Plustek SecureScan](https://plustek.com/ita/products/customized-scan-modules/securescan-x-mini2000/support.php)
 6.4.7.1. Il pacchetto Linux non contiene file del produttore e non scrive
-firmware, EEPROM o dati di calibrazione. `--prova-luce` senza `--luce`
+firmware, EEPROM o dati di calibrazione.
+`nyxcrop --prova-luce --backend v4l2`
 resta disponibile per la misura di confronto.
 
 ## Installazione su Linux Mint e Debian
 
 ### Pacchetto pronto
 
-Scarica [nyxcrop_1.2.0_all.deb](https://github.com/okno/NyxCrop/releases/download/v1.2.0/nyxcrop_1.2.0_all.deb)
+Scarica [nyxcrop_1.2.1_all.deb](https://github.com/okno/NyxCrop/releases/download/v1.2.1/nyxcrop_1.2.1_all.deb)
 e aprilo con il gestore pacchetti. In alternativa, apri un terminale nella
 cartella del file ed esegui
 
 ```bash
-sudo apt install ./nyxcrop_1.2.0_all.deb
+sudo apt install ./nyxcrop_1.2.1_all.deb
 ```
 
 APT scarica le dipendenze dai repository della distribuzione. Il pacchetto
@@ -108,10 +136,10 @@ Per costruire la stessa versione dai sorgenti, esegui questi comandi una sola vo
 ```bash
 sudo apt update
 sudo apt install git python3 dpkg
-git clone --branch v1.2.0 --depth 1 https://github.com/okno/NyxCrop.git
+git clone --branch v1.2.1 --depth 1 https://github.com/okno/NyxCrop.git
 cd NyxCrop
 sh build-deb.sh
-sudo apt install ./dist/nyxcrop_1.2.0_all.deb
+sudo apt install ./dist/nyxcrop_1.2.1_all.deb
 ```
 
 ## Controllo e installazione del driver Plustek
@@ -221,10 +249,14 @@ eventuali percorsi personali. Evita di allegare immagini di documenti.
 
 ## Test e rimozione
 
-La versione 1.2.0 ha superato 49 test su Debian 13 con OpenCV 4.10.
+La versione 1.2.1 ha superato 55 test su Debian 13 con OpenCV 4.10.
 Le prove di integrazione usano un flusso video sintetico a 2592×1944.
 Verificano il ritaglio, lo spegnimento e il rifiuto delle immagini nere.
 La verifica del LED fisico richiede lo scanner collegato.
+
+APT ha risolto le dipendenze in simulazione su amd64 con gli indici
+Debian 11, 12 e 13 e Ubuntu 22.04 e 24.04. Questa verifica riguarda i
+pacchetti richiesti. Le prove di acquisizione su Linux usano Debian 13.
 
 Per eseguire i test nella cartella del repository con le dipendenze installate
 

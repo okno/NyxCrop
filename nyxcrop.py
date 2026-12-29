@@ -22,7 +22,7 @@ except ImportError as exc:
     sys.exit(f"{exc}\nInstalla i pacchetti con sudo apt install python3-opencv python3-numpy v4l-utils")
 
 
-VERSIONE = "NyxCrop 1.2.0"
+VERSIONE = "NyxCrop 1.2.1"
 USB = ("07b3", "1a05")
 PREDEFINITA = Path("/tmp")
 RICHIESTA = "https://plustek.com/ita/solutions/sdk.php"
@@ -304,11 +304,12 @@ def decodifica(dati, fmt, w, h):
         yield img if codice is None else cv2.cvtColor(img, codice)
 
 
-def verifica(grigio):
+def verifica(grigio, luce=False):
     minimo, massimo = np.percentile(grigio, (0.1, 99.9))
     if massimo < 48:
-        raise Errore("Immagine troppo buia. Controlla la posizione del documento e i LED. "
-                     "Esegui nyxcrop --verifica-sdk per controllare il driver Plustek.")
+        guida = ("Controlla se la luce bianca si è accesa e poi spenta."
+                 if luce else "Controlla il documento e i LED. Per il J1204 prova nyxcrop --prova-luce --luce.")
+        raise Errore(f"Immagine troppo buia. {guida}")
     if massimo - minimo < 22:
         raise Errore("Immagine uniforme o vuota. Posiziona il documento sul vetro e riprova.")
 
@@ -512,7 +513,7 @@ def acquisisci(nodi, prova=False, luce=False):
                     problema = "Mancano fotogrammi dopo la richiesta di accensione."
                     continue
                 try:
-                    verifica(grigio)
+                    verifica(grigio, luce=luce)
                 except Errore as e:
                     problema = str(e)
                     continue
@@ -680,6 +681,45 @@ def configurazione():
     return Path(base) / "nyxcrop" / "cartella"
 
 
+PROFILO_LUCE = "j1204-8310-em27595"
+
+
+def preferenza_luce():
+    return configurazione().with_name("luce")
+
+
+def luce_predefinita():
+    try:
+        return preferenza_luce().read_bytes().strip() == PROFILO_LUCE.encode("ascii")
+    except FileNotFoundError:
+        return False
+
+
+def imposta_luce(attiva):
+    file = preferenza_luce()
+    if not attiva:
+        try:
+            file.unlink()
+        except FileNotFoundError:
+            pass
+        print("Preferenza luce rimossa. Ripristinata la selezione automatica SANE/V4L2.")
+        return
+    file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=file.parent, delete=False) as tmp:
+        tmp.write((PROFILO_LUCE + "\n").encode("ascii"))
+    try:
+        os.replace(tmp.name, file)
+    except OSError:
+        Path(tmp.name).unlink()
+        raise
+    print("Luce bianca memorizzata. Da ora puoi usare NyxCrop dal menu o eseguire nyxcrop.")
+
+
+def usa_luce(args):
+    # Le opzioni esplicite permettono il confronto con un altro backend.
+    return args.luce or args.attiva_luce or (args.backend == "auto" and luce_predefinita())
+
+
 def destinazione(percorso=None):
     if percorso is None:
         try:
@@ -745,6 +785,8 @@ def argomenti():
     gruppo.add_argument("--verifica-sdk", action="store_true", help="controlla pacchetti e driver SANE Plustek")
     gruppo.add_argument("--installa-sdk", nargs="+", metavar="FILE.deb", help="installa i pacchetti Linux forniti da Plustek")
     gruppo.add_argument("--prova-luce", action="store_true", help="prova lo scanner senza salvare immagini")
+    gruppo.add_argument("--attiva-luce", action="store_true", help="prova il LED senza salvare immagini e memorizza la modalità se riesce")
+    gruppo.add_argument("--disattiva-luce", action="store_true", help="rimuovi la preferenza di illuminazione")
     p.add_argument("--luce", action="store_true", help="prova il LED bianco del J1204 con V4L2 (sperimentale)")
     p.add_argument("--simula", action="store_true", help="verifica l'installazione SDK senza modificare il sistema")
     p.add_argument("--backend", choices=["auto", "sane", "v4l2"], default="auto", help="interfaccia di acquisizione")
@@ -758,7 +800,9 @@ def argomenti():
     p.add_argument("--intero", action="store_true", help="salva tutto il piano senza ritagliare")
     p.add_argument("--gui", action="store_true", help="mostra avanzamento ed esito tramite Zenity")
     args = p.parse_args()
-    if args.luce and (args.backend == "sane" or args.da_file or args.diagnosi or args.verifica_sdk
+    if args.attiva_luce and args.backend == "sane":
+        p.error("--attiva-luce richiede V4L2")
+    if args.luce and (args.disattiva_luce or args.backend == "sane" or args.da_file or args.diagnosi or args.verifica_sdk
                       or args.installa_sdk or args.scegli_cartella or args.imposta_cartella):
         p.error("--luce richiede una scansione V4L2 o --prova-luce")
     if args.simula and not args.installa_sdk:
@@ -776,7 +820,7 @@ def esegui(args):
         if foto is None:
             raise Errore(f"Impossibile leggere {args.da_file}")
     else:
-        foto = scansiona(args.backend, luce=args.luce)
+        foto = scansiona(args.backend, luce=usa_luce(args))
     if not args.intero:
         foto = ritaglia(foto)
     if args.specchio:
@@ -796,18 +840,24 @@ def main():
         if args.installa_sdk:
             installa_sdk(args.installa_sdk, args.simula)
             return 0
-        if args.diagnosi or args.verifica_sdk or args.prova_luce:
+        if args.disattiva_luce:
+            imposta_luce(False)
+            return 0
+        if args.diagnosi or args.verifica_sdk or args.prova_luce or args.attiva_luce:
             print(f"{VERSIONE} · Python {sys.version.split()[0]} · OpenCV {cv2.__version__}")
         if args.verifica_sdk:
             return 0 if verifica_sdk() else 1
-        if args.prova_luce:
-            foto = scansiona(args.backend, prova=True, luce=args.luce)
+        if args.prova_luce or args.attiva_luce:
+            foto = scansiona(args.backend, prova=True, luce=usa_luce(args))
             grigio = cv2.cvtColor(foto, cv2.COLOR_BGR2GRAY)
             print(f"Immagine utilizzabile {foto.shape[1]}×{foto.shape[0]} · "
                   f"P99,9 {np.percentile(grigio, 99.9):.0f}/255. Nessun file immagine salvato.")
+            if args.attiva_luce:
+                imposta_luce(True)
             return 0
         if args.diagnosi:
             print(f"Destinazione: {destinazione(args.cartella)}", flush=True)
+            print("Avvio dal menu:", "luce bianca J1204" if luce_predefinita() else "automatico SANE/V4L2")
             sano = verifica_sdk()
             descrittori_usb()
             try:
