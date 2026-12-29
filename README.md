@@ -2,7 +2,7 @@
 
 ## Aggiorna NyxCrop
 
-**Versione attesa dopo l'aggiornamento: 1.1.0** · [Ultima release](https://github.com/okno/NyxCrop/releases/latest)
+**Versione attesa dopo l'aggiornamento: 1.2.0** · [Ultima release](https://github.com/okno/NyxCrop/releases/latest)
 
 Su Linux Mint o Debian, apri il terminale come utente normale in una cartella
 scrivibile. Copia e incolla l'intero blocco. Funziona anche per la prima
@@ -19,18 +19,28 @@ Il programma conserva la cartella già configurata e usa `/tmp` per impostazione
 
 ### Prova sullo scanner
 
-Appoggia una tessera di prova contro la barra di allineamento. Esegui senza
-sudo. Questo controllo misura la luce senza salvare immagini.
+Appoggia sul vetro una tessera di prova senza dati personali, lato stampato
+verso il basso, contro la barra di allineamento. Chiudi gli altri programmi
+che usano lo scanner. Copia il blocco seguente come utente normale.
+La prova richiede una breve accensione della luce bianca e non salva immagini.
 
 ```bash
 LOG=$(mktemp /tmp/nyxcrop-XXXXXX.log) && {
-    { nyxcrop --diagnosi -o /tmp; nyxcrop --prova-luce; } 2>&1 | tee "$LOG"
+    { nyxcrop --diagnosi -o /tmp; nyxcrop --prova-luce --luce; } 2>&1 | tee "$LOG"
     echo "Log salvato in $LOG"
 }
 ```
 
-Condividi il file indicato nell'ultima riga e segnala se si è accesa la luce
-bianca sul vetro. Controlla prima che il testo sia privo di dati personali.
+Segnala **se la luce si è accesa e poi spenta** e manda il log indicato
+nell'ultima riga, dopo aver controllato che non contenga dati personali.
+Se la luce resta accesa dopo la prova, scollega il cavo USB.
+
+Se ottieni `Immagine utilizzabile`, prova una scansione con il ritaglio
+automatico. Il comando stampa il percorso del PNG.
+
+```bash
+nyxcrop --luce -o /tmp
+```
 
 ## Come funziona
 
@@ -40,22 +50,38 @@ NyxCrop cerca il Plustek SecureScan X-Mini 2000 (J1204, USB `07b3:1a05`)
 tramite SANE e, se il modello non è disponibile, prova Video4Linux2.
 Elabora le immagini sul computer e salva un PNG ritagliato con data e ora.
 
-> **Stato dei LED nella versione 1.1.0.** Sul J1204 provato, V4L2 ha
-> restituito immagini nere in MJPG e YUYV e non espone un interruttore
-> della luce. NyxCrop può usare un driver SANE compatibile per delegargli
-> acquisizione e illuminazione. Il driver proprietario richiede l'accesso
-> di Plustek. La verifica della luce su hardware resta aperta.
+> **Luce bianca sperimentale.** L'opzione `--luce` usa il controllo USB
+> del Plustek anche senza SDK. La verifica sullo scanner fisico è in corso.
+> Senza l'opzione, la modalità automatica cerca SANE e poi prova V4L2
+> senza inviare comandi di illuminazione.
+
+### Come funziona la prova della luce
+
+NyxCrop riconosce un solo J1204 USB `07b3:1a05` con revisione `8310` e
+modalità MJPG 2592×1944. Legge i descrittori da sysfs, identifica l'unità
+di estensione EM27595 e interroga i controlli UVC con `GET_LEN` e `GET_INFO`.
+Solo se corrispondono invia al selettore 2 la richiesta di luce bianca.
+Attende fino a 4 secondi per la raffica, poi invia lo spegnimento anche in
+caso di errore. Un esito USB positivo indica che il driver ha accettato la
+richiesta. Per confermare l'accensione servono il riscontro visivo e i
+livelli di luminosità nel log.
+
+Il profilo deriva dall'analisi di interoperabilità del
+[driver Plustek SecureScan](https://plustek.com/ita/products/customized-scan-modules/securescan-x-mini2000/support.php)
+6.4.7.1. Il pacchetto Linux non contiene file del produttore e non scrive
+firmware, EEPROM o dati di calibrazione. `--prova-luce` senza `--luce`
+resta disponibile per la misura di confronto.
 
 ## Installazione su Linux Mint e Debian
 
 ### Pacchetto pronto
 
-Scarica [nyxcrop_1.1.0_all.deb](https://github.com/okno/NyxCrop/releases/download/v1.1.0/nyxcrop_1.1.0_all.deb)
+Scarica [nyxcrop_1.2.0_all.deb](https://github.com/okno/NyxCrop/releases/download/v1.2.0/nyxcrop_1.2.0_all.deb)
 e aprilo con il gestore pacchetti. In alternativa, apri un terminale nella
 cartella del file ed esegui
 
 ```bash
-sudo apt install ./nyxcrop_1.1.0_all.deb
+sudo apt install ./nyxcrop_1.2.0_all.deb
 ```
 
 APT scarica le dipendenze dai repository della distribuzione. Il pacchetto
@@ -68,10 +94,10 @@ Per costruire la stessa versione dai sorgenti, esegui questi comandi una sola vo
 ```bash
 sudo apt update
 sudo apt install git python3 dpkg
-git clone --branch v1.1.0 --depth 1 https://github.com/okno/NyxCrop.git
+git clone --branch v1.2.0 --depth 1 https://github.com/okno/NyxCrop.git
 cd NyxCrop
 sh build-deb.sh
-sudo apt install ./dist/nyxcrop_1.1.0_all.deb
+sudo apt install ./dist/nyxcrop_1.2.0_all.deb
 ```
 
 ## Controllo e installazione del driver Plustek
@@ -142,6 +168,7 @@ cartella e vuoi passare a `/tmp`, esegui `nyxcrop --imposta-cartella /tmp`.
 | `nyxcrop -o "$HOME/Documenti"` | Cambia cartella per una sola scansione |
 | `nyxcrop --formato jpg` | Salva un JPEG di qualità 96 |
 | `nyxcrop --intero` | Mantiene il piano completo, utile per controllare i margini |
+| `nyxcrop --luce` | Usa il controllo sperimentale della luce bianca con V4L2 |
 | `nyxcrop --backend sane` | Usa solo il driver SANE per il Plustek |
 | `nyxcrop --backend v4l2` | Usa solo il flusso video UVC |
 | `nyxcrop --prova-luce` | Acquisisce in memoria e misura la luminosità senza salvare il documento |
@@ -172,7 +199,7 @@ del percentile 99,9 di ciascun fotogramma su scala 0–255.
 - **Scanner assente.** Ricollega il cavo. Se Linux vede il dispositivo USB ma manca il nodo video, verifica che sia disponibile il modulo `uvcvideo`.
 - **Accesso negato.** Controlla i permessi dell'utente sul nodo `/dev/videoN` indicato nel messaggio e sulla cartella di destinazione.
 - **Dispositivo occupato.** Chiudi le altre applicazioni che usano il Plustek.
-- **Immagine scura o vuota.** Riposiziona il documento e verifica se i LED si accendono. NyxCrop scarta le immagini troppo scure o uniformi. Per l'illuminazione potrebbe servire l'SDK Linux fornito da Plustek agli integratori.
+- **Immagine scura o vuota.** Riposiziona il documento e verifica se i LED si accendono. NyxCrop scarta le immagini troppo scure o uniformi. Sul J1204 esegui la [prova della luce](#prova-sullo-scanner).
 
 Per segnalare un problema bastano il messaggio di errore, la versione
 di Linux e i dati tecnici della diagnosi. Prima di pubblicarli rimuovi
@@ -191,6 +218,7 @@ salvati restano nella cartella scelta.
 
 ## Riferimenti
 
+- [Controlli delle estensioni UVC su Linux](https://docs.kernel.org/userspace-api/media/drivers/uvcvideo.html)
 - [Specifiche Plustek e supporto Linux](https://plustek.com/esd/products/customized-scan-modules/securescan-x-mini2000/spec.php)
 - [Dispositivi video e metadati in Linux](https://docs.kernel.org/userspace-api/media/v4l/open.html)
 - [Manuale Debian di v4l2-ctl](https://manpages.debian.org/bookworm/v4l-utils/v4l2-ctl.1.en.html)

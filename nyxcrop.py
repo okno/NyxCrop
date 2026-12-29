@@ -2,6 +2,10 @@
 """NyxCrop per Plustek SecureScan X-Mini 2000. Un avvio, una scansione."""
 
 import argparse
+import ctypes
+import select
+import signal
+from contextlib import contextmanager
 import os
 import re
 import shutil
@@ -18,7 +22,7 @@ except ImportError as exc:
     sys.exit(f"{exc}\nInstalla i pacchetti con sudo apt install python3-opencv python3-numpy v4l-utils")
 
 
-VERSIONE = "NyxCrop 1.1.0"
+VERSIONE = "NyxCrop 1.2.0"
 USB = ("07b3", "1a05")
 PREDEFINITA = Path("/tmp")
 RICHIESTA = "https://plustek.com/ita/solutions/sdk.php"
@@ -309,7 +313,162 @@ def verifica(grigio):
         raise Errore("Immagine uniforme o vuota. Posiziona il documento sul vetro e riprova.")
 
 
-def acquisisci(nodi, prova=False):
+# SecureScan J1204, firmware 83.10. GUID in ordine USB, non in ordine testuale UUID.
+GUID_EM27595 = bytes.fromhex("52f2b8aad18e72498ced96b17f04408b")
+DIM_LUCE = 35
+BIANCA_ON = b"\xf1\x01".ljust(DIM_LUCE, b"\0")
+BIANCA_OFF = b"\xf1\x00".ljust(DIM_LUCE, b"\0")
+IR_OFF = b"\xf2\x00".ljust(DIM_LUCE, b"\0")
+
+
+def estensioni(dati):
+    """Estrae solo le Extension Unit dell'interfaccia USB VideoControl."""
+    risultato, video, pos = [], False, 0
+    while pos < len(dati):
+        n = dati[pos]
+        if n < 2 or pos + n > len(dati):
+            raise Errore("Descrittore USB troncato o di lunghezza non valida.")
+        d = dati[pos:pos+n]
+        pos += n
+        if d[1] == 2:
+            video = False
+        elif d[1] == 4:
+            if n < 9:
+                raise Errore("Interfaccia USB incompleta.")
+            video = d[5:7] == b"\x0e\x01"
+        elif video and d[1:3] == b"\x24\x06":
+            if n < 24 or d[3] == 0:
+                raise Errore("Unità di estensione UVC incompleta.")
+            indice = 22 + d[21]  # bNrInPins e baSourceID
+            if indice >= n or indice + d[indice] + 2 > n:
+                raise Errore("Dimensione della mappa controlli UVC non valida.")
+            risultato.append((d[3], d[4:20], d[indice+1:indice+1+d[indice]]))
+    return risultato
+
+
+def unita_luce(dati):
+    candidati = [(u, m) for u, g, m in estensioni(dati) if g == GUID_EM27595]
+    if len(candidati) != 1:
+        raise Errore(f"Attesa una sola unità UVC EM27595, trovate {len(candidati)}.")
+    unita, mappa = candidati[0]
+    if not mappa or not mappa[0] & 2:
+        raise Errore("Il controllo 2 della luce non compare nella mappa UVC.")
+    return unita
+
+
+class QueryUVC(ctypes.Structure):
+    """struct uvc_xu_control_query di linux/uvcvideo.h, allineamento nativo."""
+    _fields_ = [("unit", ctypes.c_uint8), ("selector", ctypes.c_uint8),
+                ("query", ctypes.c_uint8), ("size", ctypes.c_uint16),
+                ("data", ctypes.c_void_p)]
+
+
+def comando_luce(fd, unita, codice, dati):
+    import fcntl
+    if (codice, dati) not in ((0x85, bytes(2)), (0x86, bytes(1)),
+                              (1, BIANCA_ON), (1, BIANCA_OFF), (1, IR_OFF)):
+        raise Errore("Richiesta UVC non prevista.")
+    buf = ctypes.create_string_buffer(dati, len(dati))
+    query = QueryUVC(unita, 2, codice, len(dati), ctypes.addressof(buf))
+    # _IOWR('u', 0x21, struct uvc_xu_control_query)
+    ioctl = 0xc0007521 | (ctypes.sizeof(query) << 16)
+    try:
+        fcntl.ioctl(fd, ioctl, query)
+    except OSError as e:
+        nome = {0x85: "GET_LEN", 0x86: "GET_INFO", 1: "SET_CUR"}[codice]
+        raise Errore(f"UVC {nome} unità {unita} selettore 2 — {e}") from None
+    return buf.raw
+
+
+def verifica_luce(fd):
+    # Legge il dispositivo effettivamente aperto. Il numero video può essere
+    # riassegnato dal kernel durante una disconnessione o una riconnessione.
+    numero = os.fstat(fd).st_rdev
+    percorso = Path(f"/sys/dev/char/{os.major(numero)}:{os.minor(numero)}").resolve(strict=True)
+    usb = next((p for p in percorso.parents if (p / "idVendor").is_file()), None)
+    if usb is None or identita(usb) != USB:
+        raise Errore("Il nodo aperto non appartiene al Plustek 07b3:1a05.")
+    revisione = (usb / "bcdDevice").read_text().strip().lower()
+    dati = (usb / "descriptors").read_bytes()
+    print(f"UVC · bcdDevice {revisione}", flush=True)
+    for u, guid, mappa in estensioni(dati):
+        print(f"UVC · unità {u} · GUID USB {guid.hex()} · controlli {mappa.hex()}", flush=True)
+    unita = unita_luce(dati)
+    if revisione != "8310":
+        raise Errore(f"Revisione {revisione} diversa da 8310, luce non abilitata.")
+    lunghezza = int.from_bytes(comando_luce(fd, unita, 0x85, bytes(2)), "little")
+    print(f"UVC · EM27595 unità {unita} · selettore 2 · GET_LEN {lunghezza}", flush=True)
+    if lunghezza != DIM_LUCE:
+        raise Errore(f"Attesi {DIM_LUCE} byte per il controllo luce.")
+    info = comando_luce(fd, unita, 0x86, bytes(1))[0]
+    print(f"UVC · GET_INFO 0x{info:02x}", flush=True)
+    if not info & 2 or info & 4:
+        raise Errore("Il controllo UVC non consente l'accensione in questo stato.")
+    return unita
+
+
+@contextmanager
+def luce_bianca(fd, unita):
+    # Rimanda i segnali di terminazione alla fine del breve intervallo di luce.
+    prima = signal.pthread_sigmask(signal.SIG_BLOCK,
+                                   {signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT})
+    try:
+        try:
+            comando_luce(fd, unita, 1, BIANCA_ON)
+            yield
+        finally:
+            errori = []
+            for spento in (BIANCA_OFF, IR_OFF):
+                try:
+                    comando_luce(fd, unita, 1, spento)
+                except Errore as e:
+                    errori.append(str(e))
+            if errori:
+                raise Errore("Spegnimento non confermato. Scollega il cavo USB. " + " / ".join(errori))
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, prima)
+
+
+def flusso_luce(nodo, configurazione):
+    """Avvia MJPEG, attende il primo frame, poi chiede luce bianca per una sola raffica."""
+    import fcntl
+    with open(nodo, "r+b", buffering=0) as video:
+        fd = video.fileno()
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Errore("Una prova della luce è già in corso.") from None
+        unita = verifica_luce(fd)
+        comando = ["v4l2-ctl", "-d", nodo, configurazione, "--stream-mmap=3",
+                   "--stream-count=18", "--stream-to=-"]
+        parziale = False
+        with subprocess.Popen(comando, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              bufsize=0, env=dict(os.environ, LC_ALL="C")) as processo:
+            try:
+                if not select.select([processo.stdout], [], [], 5)[0]:
+                    raise Errore("Flusso MJPG assente. Chiudi le app che usano lo scanner.")
+                inizio = processo.stdout.read(1)
+                if not inizio:
+                    raise Errore("Lo scanner ha chiuso il flusso prima del primo fotogramma.")
+                print("UVC · flusso avviato, richiedo luce bianca.", flush=True)
+                with luce_bianca(fd, unita):
+                    try:
+                        dati, _ = processo.communicate(timeout=4)
+                    except subprocess.TimeoutExpired as e:
+                        parziale = True
+                        dati = e.output or b""
+            finally:
+                if processo.poll() is None:
+                    processo.kill()
+        if parziale:
+            print("UVC · tempo di cattura scaduto, verifico i fotogrammi completi.", flush=True)
+        elif processo.returncode:
+            raise Errore(f"Errore del flusso v4l2-ctl (codice {processo.returncode}).")
+        print("UVC · richieste luce e spegnimento accettate dal driver.", flush=True)
+        return inizio + dati
+
+
+def acquisisci(nodi, prova=False, luce=False):
     modi, errori = [], []
     for nodo in nodi:
         try:
@@ -328,28 +487,38 @@ def acquisisci(nodi, prova=False):
             tentativi.append(modo)
     tentativi.extend(m for m in modi if m not in tentativi)
     tentativi.sort(key=lambda m: m[1] in ("GREY", "Y16 "))
+    if luce:
+        tentativi = [m for m in tentativi if m[1:] == ("MJPG", 2592, 1944)]
+        if len(tentativi) != 1:
+            raise Errore("Per --luce serve un solo Plustek con modalità MJPG 2592×1944.")
     for nodo, fmt, w, h in tentativi[:4]:
         try:
             print(f"Acquisizione da {nodo} · {fmt} {w}×{h}", file=sys.stderr, flush=True)
-            dati = v4l(nodo, f"--set-fmt-video=width={w},height={h},pixelformat={fmt}",
-                       "--stream-mmap=3", "--stream-count=5", "--stream-to=-",
-                       tempo=10, passo=int(w * h * conversione(fmt)[0]))
+            configurazione = f"--set-fmt-video=width={w},height={h},pixelformat={fmt}"
+            if luce:
+                dati = flusso_luce(nodo, configurazione)
+            else:
+                dati = v4l(nodo, configurazione, "--stream-mmap=3", "--stream-count=5",
+                           "--stream-to=-", tempo=10, passo=int(w * h * conversione(fmt)[0]))
             migliore, punteggio = None, -1
             problema = "Nessun fotogramma decodificabile."
             livelli = []
-            for frame in decodifica(dati, fmt, w, h):
+            for indice, frame in enumerate(decodifica(dati, fmt, w, h)):
                 mini = cv2.resize(frame, (512, 384), interpolation=cv2.INTER_AREA)
                 grigio = cv2.cvtColor(mini, cv2.COLOR_BGR2GRAY)
                 if prova:
                     livelli.append(round(float(np.percentile(grigio, 99.9))))
+                if luce and indice == 0:
+                    problema = "Mancano fotogrammi dopo la richiesta di accensione."
+                    continue
                 try:
                     verifica(grigio)
                 except Errore as e:
                     problema = str(e)
                     continue
                 nitidezza = cv2.Laplacian(grigio, cv2.CV_32F).var()
-                luce = np.percentile(grigio, 90)
-                voto = nitidezza**0.5 * min(luce / 180, 1)
+                luminosita = np.percentile(grigio, 90)
+                voto = nitidezza**0.5 * min(luminosita / 180, 1)
                 if voto >= punteggio:
                     migliore, punteggio = frame, voto
             if prova:
@@ -363,7 +532,9 @@ def acquisisci(nodi, prova=False):
     raise Errore("\n".join(dict.fromkeys(errori)) + "\nEsegui nyxcrop --diagnosi per i dettagli.")
 
 
-def scansiona(backend="auto", prova=False):
+def scansiona(backend="auto", prova=False, luce=False):
+    if luce:
+        return acquisisci(dispositivi(), prova=prova, luce=True)
     if backend != "v4l2":
         try:
             nomi = elenca_sane()
@@ -574,6 +745,7 @@ def argomenti():
     gruppo.add_argument("--verifica-sdk", action="store_true", help="controlla pacchetti e driver SANE Plustek")
     gruppo.add_argument("--installa-sdk", nargs="+", metavar="FILE.deb", help="installa i pacchetti Linux forniti da Plustek")
     gruppo.add_argument("--prova-luce", action="store_true", help="prova lo scanner senza salvare immagini")
+    p.add_argument("--luce", action="store_true", help="prova il LED bianco del J1204 con V4L2 (sperimentale)")
     p.add_argument("--simula", action="store_true", help="verifica l'installazione SDK senza modificare il sistema")
     p.add_argument("--backend", choices=["auto", "sane", "v4l2"], default="auto", help="interfaccia di acquisizione")
     gruppo.add_argument("--imposta-cartella", metavar="DIR", help="memorizza la destinazione per questo utente")
@@ -586,6 +758,9 @@ def argomenti():
     p.add_argument("--intero", action="store_true", help="salva tutto il piano senza ritagliare")
     p.add_argument("--gui", action="store_true", help="mostra avanzamento ed esito tramite Zenity")
     args = p.parse_args()
+    if args.luce and (args.backend == "sane" or args.da_file or args.diagnosi or args.verifica_sdk
+                      or args.installa_sdk or args.scegli_cartella or args.imposta_cartella):
+        p.error("--luce richiede una scansione V4L2 o --prova-luce")
     if args.simula and not args.installa_sdk:
         p.error("--simula richiede --installa-sdk FILE.deb")
     if args.installa_sdk and args.gui:
@@ -601,7 +776,7 @@ def esegui(args):
         if foto is None:
             raise Errore(f"Impossibile leggere {args.da_file}")
     else:
-        foto = scansiona(args.backend)
+        foto = scansiona(args.backend, luce=args.luce)
     if not args.intero:
         foto = ritaglia(foto)
     if args.specchio:
@@ -626,7 +801,7 @@ def main():
         if args.verifica_sdk:
             return 0 if verifica_sdk() else 1
         if args.prova_luce:
-            foto = scansiona(args.backend, prova=True)
+            foto = scansiona(args.backend, prova=True, luce=args.luce)
             grigio = cv2.cvtColor(foto, cv2.COLOR_BGR2GRAY)
             print(f"Immagine utilizzabile {foto.shape[1]}×{foto.shape[0]} · "
                   f"P99,9 {np.percentile(grigio, 99.9):.0f}/255. Nessun file immagine salvato.")
