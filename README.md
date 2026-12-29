@@ -264,6 +264,18 @@ Per eseguire i test nella cartella del repository con le dipendenze installate
 /usr/bin/python3 -m unittest discover -s tests -v
 ```
 
+Il ramo `main` include una prova di durata facoltativa per Linux. Simula
+ritagli, misure e immagini nere su tessere artificiali con posizione,
+inclinazione e contrasto variabili. I comandi vanno eseguiti dalla radice
+del repository. Non occorre collegare lo scanner. Il test esegue sei cicli
+e verifica che il numero di descrittori aperti resti costante.
+
+```bash
+/usr/bin/python3 -B tests/prova_durata.py
+```
+
+Per ripetere una prova al minuto per un'ora aggiungi `--cicli 60 --intervallo 60`.
+
 Per rimuovere l'applicazione esegui `sudo apt remove nyxcrop`. I documenti
 salvati restano nella cartella scelta.
 
