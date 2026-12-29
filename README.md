@@ -1,5 +1,39 @@
 # NyxCrop
 
+## Aggiorna NyxCrop
+
+**Versione attesa dopo l'aggiornamento: 1.1.0** · [Ultima release](https://github.com/okno/NyxCrop/releases/latest)
+
+Su Linux Mint o Debian, apri il terminale come utente normale in una cartella
+scrivibile. Copia e incolla l'intero blocco. Funziona anche per la prima
+installazione. Il file locale `nyxcrop.deb` viene sostituito.
+
+```bash
+wget -O nyxcrop.deb https://github.com/okno/NyxCrop/releases/latest/download/nyxcrop.deb &&
+sudo apt install ./nyxcrop.deb &&
+nyxcrop --version
+```
+
+Il link resta lo stesso. Se manca `wget`, esegui `sudo apt install wget`.
+Il programma conserva la cartella già configurata e usa `/tmp` per impostazione predefinita.
+
+### Prova sullo scanner
+
+Appoggia una tessera di prova contro la barra di allineamento. Esegui senza
+sudo. Questo controllo misura la luce senza salvare immagini.
+
+```bash
+LOG=$(mktemp /tmp/nyxcrop-XXXXXX.log) && {
+    { nyxcrop --diagnosi -o /tmp; nyxcrop --prova-luce; } 2>&1 | tee "$LOG"
+    echo "Log salvato in $LOG"
+}
+```
+
+Condividi il file indicato nell'ultima riga e segnala se si è accesa la luce
+bianca sul vetro. Controlla prima che il testo sia privo di dati personali.
+
+## Come funziona
+
 **Un clic per acquisire, raddrizzare e salvare un documento su Linux.**
 
 NyxCrop cerca il Plustek SecureScan X-Mini 2000 (J1204, USB `07b3:1a05`)
@@ -129,15 +163,7 @@ Il comando mostra le versioni di NyxCrop, Python e OpenCV e la destinazione
 effettiva anche se lo scanner è scollegato. Se il Plustek è collegato, elenca
 anche i formati e i controlli V4L2. La diagnosi non acquisisce immagini.
 
-Per registrare la diagnosi e una prova di luminosità, appoggia una tessera
-senza dati personali alla barra di allineamento e usa il terminale senza sudo.
-
-```bash
-log=$(mktemp /tmp/nyxcrop-XXXXXX.log) && {
-    { nyxcrop --diagnosi -o /tmp; nyxcrop --prova-luce; } 2>&1 | tee "$log"
-    echo "Log salvato in $log"
-}
-```
+Per raccogliere un log segui la [prova sullo scanner](#prova-sullo-scanner).
 
 Il file `.log` contiene l'output testuale e gli eventuali errori.
 La prova non scrive immagini. Per V4L2 riporta il livello di luminosità
