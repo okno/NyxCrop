@@ -252,6 +252,10 @@ eventuali percorsi personali. Evita di allegare immagini di documenti.
 La versione 1.2.1 ha superato 55 test su Debian 13 con OpenCV 4.10.
 Le prove di integrazione usano un flusso video sintetico a 2592×1944.
 Verificano il ritaglio, lo spegnimento e il rifiuto delle immagini nere.
+La prova prolungata della 1.2.1, con un ciclo al minuto, ha completato
+128 simulazioni senza errori. Ha prodotto 86 ritagli, eseguito 21 misure
+senza salvataggio e scartato 21 immagini nere. Il numero di descrittori
+aperti alla fine era uguale a quello iniziale.
 La verifica del LED fisico richiede lo scanner collegato.
 
 APT ha risolto le dipendenze in simulazione su amd64 con gli indici
